@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../../../core/api_error_view.dart';
@@ -76,6 +77,14 @@ class _ReadAlongScreenState extends ConsumerState<ReadAlongScreen> {
         AudioSource.uri(
           Uri.parse(streamUrl),
           headers: token == null ? null : {'Authorization': 'Bearer $token'},
+          tag: MediaItem(
+            id: widget.audioSlug,
+            title: result.audioTitle.isNotEmpty
+                ? result.audioTitle
+                : 'Read Along',
+            album: widget.storySlug,
+            artist: 'WorldStories',
+          ),
         ),
       );
       positionSubscription = player.positionStream.listen(_onPositionChanged);
@@ -164,9 +173,7 @@ class _ReadAlongScreenState extends ConsumerState<ReadAlongScreen> {
                             final cue = current.cues[index];
                             final active = index == activeIndex;
                             return Padding(
-                              padding: const EdgeInsets.symmetric(
-                                vertical: 6,
-                              ),
+                              padding: const EdgeInsets.symmetric(vertical: 6),
                               child: GestureDetector(
                                 onTap: () => _seekToCue(cue),
                                 child: Text(
