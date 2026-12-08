@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/app_theme.dart';
 import '../../../../shared/widgets/story_cover.dart';
+import '../../../story/presentation/story_detail_screen.dart';
 import '../library_providers.dart';
 import 'library_models.dart';
 import 'library_states.dart';
@@ -32,6 +35,64 @@ class _LibraryInProgressSectionState
     'continue-listening',
     'continue-watching',
   ];
+
+  /// Opens the reader, player or video straight away instead of the story
+  /// details drawer. Falls back to the drawer when no target can be found.
+  Future<void> _openEntry(InProgressEntry entry) async {
+    final slug = entry.item.story.slug;
+    if (slug.isEmpty) return;
+    final router = GoRouter.of(context);
+    final fallback = '/story/$slug';
+
+    String? route;
+    switch (entry.kind) {
+      case InProgressKind.listening:
+        final audioSlug = entry.item.raw['audio_slug'] as String?;
+        if (audioSlug != null && audioSlug.isNotEmpty) {
+          route = '/listen/$slug/$audioSlug';
+        }
+      case InProgressKind.reading:
+        final chapterSlug = entry.item.raw['chapter_slug'] as String?;
+        if (chapterSlug != null && chapterSlug.isNotEmpty) {
+          route = '/read/$slug/$chapterSlug';
+        }
+      case InProgressKind.watching:
+        break;
+    }
+
+    if (route == null) {
+      try {
+        final story = await ref.read(storyDetailProvider(slug).future);
+        switch (entry.kind) {
+          case InProgressKind.listening:
+            if (story.audios.isNotEmpty) {
+              route = '/listen/$slug/${story.audios.first.slug}';
+            }
+          case InProgressKind.reading:
+            if (story.chapters.isNotEmpty) {
+              route = '/read/$slug/${story.chapters.first.slug}';
+            } else if (story.epubFile != null && story.epubFile!.isNotEmpty) {
+              route = '/read-epub/$slug';
+            } else if (story.pdfFile != null && story.pdfFile!.isNotEmpty) {
+              route = '/read-pdf/$slug';
+            }
+          case InProgressKind.watching:
+            final videoSlug = entry.item.raw['video_slug'] as String?;
+            final videos = story.videos.where((v) => v.id != null).toList();
+            final match = videos.where((v) => v.slug == videoSlug);
+            final target = match.isNotEmpty
+                ? match.first
+                : (videos.isNotEmpty ? videos.first : null);
+            if (target != null) route = '/watch/${target.id}';
+        }
+      } catch (_) {
+        // Fall through to the details page below.
+      }
+    }
+
+    if (!mounted) return;
+    unawaited(router.push(route ?? fallback));
+  }
 
   Future<void> _refresh() async {
     for (final endpoint in _endpoints) {
@@ -221,7 +282,7 @@ class _LibraryInProgressSectionState
           entry: hero,
           onOpen: hero.item.story.slug.isEmpty
               ? null
-              : () => context.push('/story/${hero.item.story.slug}'),
+              : () => unawaited(_openEntry(hero)),
         ),
         if (rest.isNotEmpty) ...[
           const SizedBox(height: 22),
@@ -241,7 +302,7 @@ class _LibraryInProgressSectionState
               entry: rest[i],
               onOpen: rest[i].item.story.slug.isEmpty
                   ? null
-                  : () => context.push('/story/${rest[i].item.story.slug}'),
+                  : () => unawaited(_openEntry(rest[i])),
             ),
           ],
         ],

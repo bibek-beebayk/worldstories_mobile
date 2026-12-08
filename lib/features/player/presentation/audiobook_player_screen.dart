@@ -47,7 +47,10 @@ class _AudiobookPlayerScreenState extends ConsumerState<AudiobookPlayerScreen> {
   static const _fadeDuration = Duration(seconds: 3);
   static const _fadeSteps = 15;
 
-  final AudioPlayer _player = AudioPlayer();
+  // Not final: just_audio_background allows a single player instance, so the
+  // player is released while Read Along (which owns its own) is on screen and
+  // recreated when the user comes back.
+  AudioPlayer _player = AudioPlayer();
   late final SleepTimerController _sleepTimer;
 
   StreamSubscription<Duration>? _positionSub;
@@ -64,6 +67,12 @@ class _AudiobookPlayerScreenState extends ConsumerState<AudiobookPlayerScreen> {
   bool _handlingCompletion = false;
   bool _isFadingOut = false;
   int _loadGeneration = 0;
+  Duration? _resumePosition;
+  // True once the first track has loaded. After that, switching tracks keeps
+  // the player UI on screen instead of swapping it for a spinner.
+  bool _hasLoadedOnce = false;
+  // True only while the player is released for Read Along.
+  bool _playerReleased = false;
 
   bool get _signedIn => ref.read(authControllerProvider).value != null;
 
@@ -73,13 +82,26 @@ class _AudiobookPlayerScreenState extends ConsumerState<AudiobookPlayerScreen> {
     _currentSlug = widget.audioSlug;
     _sleepTimer = SleepTimerController(onExpired: _handleSleepTimerExpired);
 
+    _attachPlayerListeners();
+
+    _bootstrap();
+  }
+
+  void _attachPlayerListeners() {
     _positionSub = _player.positionStream.listen(_onPositionChanged);
     _playerStateSub = _player.playerStateStream.listen(_onPlayerStateChanged);
     _processingStateSub = _player.processingStateStream.listen(
       _onProcessingStateChanged,
     );
+  }
 
-    _bootstrap();
+  Future<void> _detachPlayerListeners() async {
+    await _positionSub?.cancel();
+    await _playerStateSub?.cancel();
+    await _processingStateSub?.cancel();
+    _positionSub = null;
+    _playerStateSub = null;
+    _processingStateSub = null;
   }
 
   @override
@@ -119,19 +141,26 @@ class _AudiobookPlayerScreenState extends ConsumerState<AudiobookPlayerScreen> {
     await _loadTrack(_currentSlug, autoPlay: true);
   }
 
-  Future<void> _switchTrack(String nextSlug) async {
+  Future<void> _switchTrack(String nextSlug, {bool restoreSaved = true}) async {
     final outgoingSlug = _currentSlug;
     final outgoingPosition = _player.position;
     final outgoingDuration = _player.duration;
-    await _saveProgress(
-      slug: outgoingSlug,
-      position: outgoingPosition,
-      durationOverride: outgoingDuration,
+    // Save in the background so the next track starts loading straight away.
+    unawaited(
+      _saveProgress(
+        slug: outgoingSlug,
+        position: outgoingPosition,
+        durationOverride: outgoingDuration,
+      ),
     );
-    await _loadTrack(nextSlug, autoPlay: true);
+    await _loadTrack(nextSlug, autoPlay: true, restoreSaved: restoreSaved);
   }
 
-  Future<void> _loadTrack(String slug, {required bool autoPlay}) async {
+  Future<void> _loadTrack(
+    String slug, {
+    required bool autoPlay,
+    bool restoreSaved = true,
+  }) async {
     final generation = ++_loadGeneration;
     _handlingCompletion = false;
     _isFadingOut = false;
@@ -174,7 +203,7 @@ class _AudiobookPlayerScreenState extends ConsumerState<AudiobookPlayerScreen> {
       );
 
       double? initialPositionSeconds;
-      if (_signedIn) {
+      if (restoreSaved && _signedIn) {
         try {
           final saved = await ref
               .read(audioProgressRepositoryProvider)
@@ -205,13 +234,18 @@ class _AudiobookPlayerScreenState extends ConsumerState<AudiobookPlayerScreen> {
       if (generation != _loadGeneration) return;
 
       await _player.setSpeed(_playbackSpeed);
-      if (initialPositionSeconds != null && initialPositionSeconds > 0) {
+      final resume = _resumePosition;
+      _resumePosition = null;
+      if (resume != null && resume > Duration.zero) {
+        await _player.seek(resume);
+      } else if (initialPositionSeconds != null && initialPositionSeconds > 0) {
         await _player.seek(
           Duration(milliseconds: (initialPositionSeconds * 1000).round()),
         );
       }
       if (generation != _loadGeneration || !mounted) return;
 
+      _hasLoadedOnce = true;
       setState(() => _loading = false);
       if (autoPlay) {
         await _player.play();
@@ -272,7 +306,11 @@ class _AudiobookPlayerScreenState extends ConsumerState<AudiobookPlayerScreen> {
     final index = tracks.indexWhere((t) => t.slug == completedSlug);
     final hasNext = index >= 0 && index < tracks.length - 1;
     if (hasNext) {
-      await _loadTrack(tracks[index + 1].slug, autoPlay: true);
+      await _loadTrack(
+        tracks[index + 1].slug,
+        autoPlay: true,
+        restoreSaved: false,
+      );
     } else {
       await _player.pause();
     }
@@ -456,10 +494,34 @@ class _AudiobookPlayerScreenState extends ConsumerState<AudiobookPlayerScreen> {
   }
 
   Future<void> _openReadAlong() async {
+    final slug = _currentSlug;
     await _player.pause();
-    await _saveProgress(slug: _currentSlug, position: _player.position);
+    final position = _player.position;
+    await _saveProgress(slug: slug, position: position);
     if (!mounted) return;
-    await context.push('/read-along/${widget.storySlug}/$_currentSlug');
+
+    // Read Along creates its own AudioPlayer and just_audio_background only
+    // supports one, so release this one before navigating.
+    _loadGeneration++;
+    await _detachPlayerListeners();
+    final released = _player;
+    setState(() {
+      _playerReleased = true;
+      _loading = true;
+    });
+    await released.dispose();
+    if (!mounted) return;
+
+    await context.push('/read-along/${widget.storySlug}/$slug');
+
+    // Give Read Along's player time to dispose after the pop transition.
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    if (!mounted) return;
+    _player = AudioPlayer();
+    _attachPlayerListeners();
+    _resumePosition = position;
+    setState(() => _playerReleased = false);
+    await _loadTrack(slug, autoPlay: false);
   }
 
   void _retryLoad() {
@@ -499,7 +561,7 @@ class _AudiobookPlayerScreenState extends ConsumerState<AudiobookPlayerScreen> {
             return ApiErrorView(error: _loadError!, onRetry: _retryLoad);
           }
 
-          if (_loading) {
+          if (_loading && (!_hasLoadedOnce || _playerReleased)) {
             return const Center(child: CircularProgressIndicator());
           }
 
@@ -643,7 +705,7 @@ class _AudiobookPlayerScreenState extends ConsumerState<AudiobookPlayerScreen> {
                                     hasNext: nextSlug != null,
                                     onPrevious: () {
                                       if (previousSlug != null) {
-                                        unawaited(_switchTrack(previousSlug));
+                                        unawaited(_switchTrack(previousSlug, restoreSaved: false));
                                       }
                                     },
                                     onRewind15: () => _seekRelative(
@@ -655,7 +717,7 @@ class _AudiobookPlayerScreenState extends ConsumerState<AudiobookPlayerScreen> {
                                     ),
                                     onNext: () {
                                       if (nextSlug != null) {
-                                        unawaited(_switchTrack(nextSlug));
+                                        unawaited(_switchTrack(nextSlug, restoreSaved: false));
                                       }
                                     },
                                   );
