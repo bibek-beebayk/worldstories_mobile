@@ -62,6 +62,36 @@ final class CatalogueQuery {
   final String storyType;
   final String status;
 
+  CatalogueQuery copyWith({
+    int? page,
+    String? search,
+    String? sort,
+    bool? hasAudio,
+    bool? hasSummary,
+    bool? hasReadAlong,
+    Set<int>? genreIds,
+    Set<int>? categoryIds,
+    Set<String>? moodSlugs,
+    String? language,
+    String? country,
+    String? storyType,
+    String? status,
+  }) => CatalogueQuery(
+    page: page ?? this.page,
+    search: search ?? this.search,
+    sort: sort ?? this.sort,
+    hasAudio: hasAudio ?? this.hasAudio,
+    hasSummary: hasSummary ?? this.hasSummary,
+    hasReadAlong: hasReadAlong ?? this.hasReadAlong,
+    genreIds: genreIds ?? this.genreIds,
+    categoryIds: categoryIds ?? this.categoryIds,
+    moodSlugs: moodSlugs ?? this.moodSlugs,
+    language: language ?? this.language,
+    country: country ?? this.country,
+    storyType: storyType ?? this.storyType,
+    status: status ?? this.status,
+  );
+
   Map<String, dynamic> toParameters() => {
     'page': page,
     'sort': sort,
@@ -80,9 +110,10 @@ final class CatalogueQuery {
 }
 
 final class FilterOption {
-  const FilterOption({required this.value, required this.label});
+  const FilterOption({required this.value, required this.label, this.count});
   final String value;
   final String label;
+  final int? count;
 }
 
 final class CatalogueFilters {
@@ -92,12 +123,16 @@ final class CatalogueFilters {
     required this.languages,
     required this.countries,
     required this.storyTypes,
+    this.statuses = const [],
+    this.total = 0,
   });
   final List<FilterOption> genres;
   final List<FilterOption> categories;
   final List<FilterOption> languages;
   final List<FilterOption> countries;
   final List<FilterOption> storyTypes;
+  final List<FilterOption> statuses;
+  final int total;
 
   /// Builds the filter options from `GET /stories/facets/`. Every list is
   /// optional so a missing key yields an empty option list, never a crash.
@@ -106,11 +141,17 @@ final class CatalogueFilters {
         (json[key] as List? ?? const [])
             .map((item) => Map<String, dynamic>.from(item as Map))
             .toList();
+    int? readCount(Map<String, dynamic> row) => (row['count'] as num?)?.toInt();
     List<FilterOption> idOptions(String key) => [
       for (final row in rows(key))
-        FilterOption(value: '${row['id']}', label: row['name'] as String),
+        FilterOption(
+          value: '${row['id']}',
+          label: row['name'] as String,
+          count: readCount(row),
+        ),
     ];
     return CatalogueFilters(
+      total: (json['total'] as num?)?.toInt() ?? 0,
       genres: idOptions('genres'),
       categories: idOptions('categories'),
       storyTypes: idOptions('types'),
@@ -118,7 +159,10 @@ final class CatalogueFilters {
         for (final row in rows('languages'))
           FilterOption(
             value: row['value'] as String,
-            label: _languageNames[row['value']] ?? (row['value'] as String).toUpperCase(),
+            label:
+                _languageNames[row['value']] ??
+                (row['value'] as String).toUpperCase(),
+            count: readCount(row),
           ),
       ],
       countries: [
@@ -126,6 +170,15 @@ final class CatalogueFilters {
           FilterOption(
             value: row['value'] as String,
             label: row['label'] as String? ?? row['value'] as String,
+            count: readCount(row),
+          ),
+      ],
+      statuses: [
+        for (final row in rows('statuses'))
+          FilterOption(
+            value: row['value'] as String,
+            label: row['label'] as String? ?? row['value'] as String,
+            count: readCount(row),
           ),
       ],
     );
@@ -148,7 +201,7 @@ final class CatalogueFilters {
   };
 }
 
-final class CatalogueRepository {
+class CatalogueRepository {
   const CatalogueRepository(this._client);
   final ApiClient _client;
 
@@ -164,14 +217,21 @@ final class CatalogueRepository {
     }
   }
 
-  Future<CatalogueFilters> fetchFilters() async {
+  Future<CatalogueFilters> fetchFacets(CatalogueQuery query) async {
+    final params = Map<String, dynamic>.from(query.toParameters())
+      ..remove('page')
+      ..remove('sort');
     try {
       final response = await _client.dio.get<Map<String, dynamic>>(
         'stories/facets/',
+        queryParameters: params.isEmpty ? null : params,
       );
       return CatalogueFilters.fromFacets(response.data!);
     } on DioException catch (error) {
       throw ApiException.fromDio(error);
     }
   }
+
+  Future<CatalogueFilters> fetchFilters() =>
+      fetchFacets(const CatalogueQuery());
 }

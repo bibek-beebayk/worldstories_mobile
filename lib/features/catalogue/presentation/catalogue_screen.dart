@@ -11,6 +11,9 @@ import '../../home/data/home_repository.dart';
 import '../../story/domain/story_detail_mode.dart';
 import '../data/catalogue_repository.dart';
 import '../../../core/format_icons.dart';
+import 'filters/active_filter_bar.dart';
+import 'filters/catalogue_filter_sheet.dart';
+import 'filters/filter_selection.dart';
 
 final catalogueRepositoryProvider = Provider<CatalogueRepository>(
   (ref) => CatalogueRepository(ref.watch(apiClientProvider)),
@@ -211,29 +214,42 @@ class _CatalogueScreenState extends ConsumerState<CatalogueScreen> {
     if (!searchVisible) FocusManager.instance.primaryFocus?.unfocus();
   }
 
+  FilterSelection get _currentSelection => FilterSelection(
+    genres: genres,
+    categories: categories,
+    language: language,
+    country: country,
+    storyType: storyType,
+    status: status,
+  );
+
+  void _applySelection(FilterSelection selection) {
+    genres = {...selection.genres};
+    categories = {...selection.categories};
+    language = selection.language;
+    country = selection.country;
+    storyType = selection.storyType;
+    status = selection.status;
+    refresh();
+  }
+
   Future<void> showFilters() async {
-    final result = await showModalBottomSheet<_FilterSelection>(
+    final result = await showModalBottomSheet<FilterSelection>(
       context: context,
       isScrollControlled: true,
-      builder: (context) => _CatalogueFilterSheet(
-        initial: _FilterSelection(
-          genres: genres,
-          categories: categories,
-          language: language,
-          country: country,
-          storyType: storyType,
-          status: status,
-        ),
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (context) => CatalogueFilterSheet(
+        initial: _currentSelection,
+        baseQuery: _queryFor(1),
       ),
     );
     if (result == null) return;
-    genres = result.genres;
-    categories = result.categories;
-    language = result.language;
-    country = result.country;
-    storyType = result.storyType;
-    status = result.status;
-    refresh();
+    _applySelection(result);
   }
 
   @override
@@ -248,8 +264,15 @@ class _CatalogueScreenState extends ConsumerState<CatalogueScreen> {
         ),
         IconButton(
           onPressed: showFilters,
-          icon: const Icon(Icons.tune),
-          tooltip: 'More filters',
+          icon: Badge(
+            isLabelVisible: _currentSelection.activeCount > 0,
+            backgroundColor: AppTheme.primary,
+            label: Text('${_currentSelection.activeCount}'),
+            child: const Icon(Icons.tune),
+          ),
+          tooltip: _currentSelection.activeCount > 0
+              ? 'Filters (${_currentSelection.activeCount} active)'
+              : 'More filters',
         ),
       ],
     ),
@@ -353,6 +376,28 @@ class _CatalogueScreenState extends ConsumerState<CatalogueScreen> {
               ),
             ],
           ),
+        ),
+        ActiveFilterBar(
+          selection: _currentSelection,
+          filters: ref.watch(catalogueFiltersProvider).value,
+          totalCount: totalCount,
+          onRemoveGenre: (id) {
+            final next = {...genres}..remove(id);
+            _applySelection(_currentSelection.copyWith(genres: next));
+          },
+          onRemoveCategory: (id) {
+            final next = {...categories}..remove(id);
+            _applySelection(_currentSelection.copyWith(categories: next));
+          },
+          onClearLanguage: () =>
+              _applySelection(_currentSelection.copyWith(language: 'all')),
+          onClearCountry: () =>
+              _applySelection(_currentSelection.copyWith(country: 'all')),
+          onClearStoryType: () =>
+              _applySelection(_currentSelection.copyWith(storyType: 'all')),
+          onClearStatus: () =>
+              _applySelection(_currentSelection.copyWith(status: 'all')),
+          onClearAll: () => _applySelection(FilterSelection.empty),
         ),
         Expanded(
           child: initialLoading
@@ -593,264 +638,6 @@ class _LibraryModeChip extends StatelessWidget {
       labelPadding: const EdgeInsets.symmetric(horizontal: 2),
       onSelected: (_) => onSelected(),
     ),
-  );
-}
-
-final class _FilterSelection {
-  const _FilterSelection({
-    required this.genres,
-    required this.categories,
-    required this.language,
-    required this.country,
-    required this.storyType,
-    required this.status,
-  });
-  final Set<int> genres;
-  final Set<int> categories;
-  final String language;
-  final String country;
-  final String storyType;
-  final String status;
-}
-
-class _CatalogueFilterSheet extends ConsumerStatefulWidget {
-  const _CatalogueFilterSheet({required this.initial});
-  final _FilterSelection initial;
-  @override
-  ConsumerState<_CatalogueFilterSheet> createState() =>
-      _CatalogueFilterSheetState();
-}
-
-class _CatalogueFilterSheetState extends ConsumerState<_CatalogueFilterSheet> {
-  late Set<int> genres = {...widget.initial.genres};
-  late Set<int> categories = {...widget.initial.categories};
-  late String language = widget.initial.language;
-  late String country = widget.initial.country;
-  late String storyType = widget.initial.storyType;
-  late String status = widget.initial.status;
-
-  @override
-  Widget build(BuildContext context) => SafeArea(
-    child: Padding(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        16,
-        20,
-        20 + MediaQuery.viewInsetsOf(context).bottom,
-      ),
-      child: ref
-          .watch(catalogueFiltersProvider)
-          .when(
-            loading: () => const SizedBox(
-              height: 300,
-              child: Center(child: CircularProgressIndicator()),
-            ),
-            error: (error, _) => SizedBox(
-              height: 240,
-              child: ApiErrorView(
-                error: error,
-                onRetry: () => ref.invalidate(catalogueFiltersProvider),
-              ),
-            ),
-            data: (filters) => SizedBox(
-              height: MediaQuery.sizeOf(context).height * .78,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        'Filter stories',
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      const Spacer(),
-                      TextButton(
-                        onPressed: () => setState(() {
-                          genres.clear();
-                          categories.clear();
-                          language = country = storyType = status = 'all';
-                        }),
-                        child: const Text('Reset'),
-                      ),
-                    ],
-                  ),
-                  Expanded(
-                    child: ListView(
-                      children: [
-                        _Dropdown(
-                          label: 'Language',
-                          value: language,
-                          options: filters.languages,
-                          onChanged: (value) =>
-                              setState(() => language = value),
-                        ),
-                        _Dropdown(
-                          label: 'Country',
-                          value: country,
-                          options: filters.countries,
-                          onChanged: (value) => setState(() => country = value),
-                        ),
-                        _Dropdown(
-                          label: 'Story type',
-                          value: storyType,
-                          options: filters.storyTypes,
-                          onChanged: (value) =>
-                              setState(() => storyType = value),
-                        ),
-                        _Dropdown(
-                          label: 'Status',
-                          value: status,
-                          options: const [
-                            FilterOption(
-                              value: 'completed',
-                              label: 'Completed',
-                            ),
-                            FilterOption(value: 'ongoing', label: 'Ongoing'),
-                          ],
-                          onChanged: (value) => setState(() => status = value),
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          'Genres',
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: filters.genres.map((option) {
-                            final id = int.parse(option.value);
-                            return _CompactFilterChip(
-                              label: option.label,
-                              selected: genres.contains(id),
-                              onSelected: (selected) => setState(
-                                () => selected
-                                    ? genres.add(id)
-                                    : genres.remove(id),
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          'Categories',
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: filters.categories.map((option) {
-                            final id = int.parse(option.value);
-                            return _CompactFilterChip(
-                              label: option.label,
-                              selected: categories.contains(id),
-                              onSelected: (selected) => setState(
-                                () => selected
-                                    ? categories.add(id)
-                                    : categories.remove(id),
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                      ],
-                    ),
-                  ),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      onPressed: () => Navigator.pop(
-                        context,
-                        _FilterSelection(
-                          genres: genres,
-                          categories: categories,
-                          language: language,
-                          country: country,
-                          storyType: storyType,
-                          status: status,
-                        ),
-                      ),
-                      child: const Text('Apply filters'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-    ),
-  );
-}
-
-class _Dropdown extends StatelessWidget {
-  const _Dropdown({
-    required this.label,
-    required this.value,
-    required this.options,
-    required this.onChanged,
-  });
-  final String label;
-  final String value;
-  final List<FilterOption> options;
-  final ValueChanged<String> onChanged;
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 14),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: Theme.of(context).textTheme.labelLarge),
-        const SizedBox(height: 6),
-        DropdownButtonFormField<String>(
-          key: ValueKey('$label-$value'),
-          initialValue: value,
-          isExpanded: true,
-          menuMaxHeight: 320,
-          decoration: const InputDecoration(
-            isDense: true,
-            contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          ),
-          items: [
-            const DropdownMenuItem(value: 'all', child: Text('All')),
-            ...options.map(
-              (option) => DropdownMenuItem(
-                value: option.value,
-                child: Text(
-                  option.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ),
-          ],
-          onChanged: (value) {
-            if (value != null) onChanged(value);
-          },
-        ),
-      ],
-    ),
-  );
-}
-
-class _CompactFilterChip extends StatelessWidget {
-  const _CompactFilterChip({
-    required this.label,
-    required this.selected,
-    required this.onSelected,
-  });
-
-  final String label;
-  final bool selected;
-  final ValueChanged<bool> onSelected;
-
-  @override
-  Widget build(BuildContext context) => FilterChip(
-    label: Text(label, style: const TextStyle(fontSize: 11)),
-    selected: selected,
-    onSelected: onSelected,
-    showCheckmark: false,
-    selectedColor: AppTheme.primary.withValues(alpha: 0.18),
-    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    visualDensity: const VisualDensity(horizontal: -2, vertical: -3),
-    labelPadding: const EdgeInsets.symmetric(horizontal: 5),
-    padding: EdgeInsets.zero,
   );
 }
 
