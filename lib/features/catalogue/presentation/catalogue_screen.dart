@@ -8,6 +8,7 @@ import '../../../core/providers.dart';
 import '../../../shared/widgets/cached_app_image.dart';
 import '../../../shared/widgets/quick_page_physics.dart';
 import '../../home/data/home_repository.dart';
+import '../../story/domain/story_detail_mode.dart';
 import '../data/catalogue_repository.dart';
 import '../../../core/format_icons.dart';
 
@@ -33,6 +34,13 @@ extension on _LibraryMode {
     _LibraryMode.listen => FormatIcons.listen,
     _LibraryMode.readAlong => FormatIcons.readAlong,
     _LibraryMode.quickRead => FormatIcons.quickRead,
+  };
+
+  StoryDetailMode get detailMode => switch (this) {
+    _LibraryMode.read => StoryDetailMode.read,
+    _LibraryMode.listen => StoryDetailMode.listen,
+    _LibraryMode.readAlong => StoryDetailMode.readAlong,
+    _LibraryMode.quickRead => StoryDetailMode.quickRead,
   };
 }
 
@@ -402,6 +410,7 @@ class _CatalogueScreenState extends ConsumerState<CatalogueScreen> {
                                 totalCount: totalCount,
                                 loading: loadingMore,
                                 failed: loadMoreError != null,
+                                libraryMode: libraryMode,
                                 onLoad: () => _ensureStoriesForPage(pageIndex),
                               ),
                         ),
@@ -434,6 +443,7 @@ class _CataloguePageGrid extends StatefulWidget {
     required this.totalCount,
     required this.loading,
     required this.failed,
+    required this.libraryMode,
     required this.onLoad,
   });
 
@@ -442,6 +452,7 @@ class _CataloguePageGrid extends StatefulWidget {
   final int totalCount;
   final bool loading;
   final bool failed;
+  final _LibraryMode libraryMode;
   final VoidCallback onLoad;
 
   @override
@@ -495,7 +506,10 @@ class _CataloguePageGridState extends State<_CataloguePageGrid> {
               final storyIndex = firstIndex + localIndex;
               if (storyIndex >= widget.totalCount) return const SizedBox();
               if (storyIndex < widget.stories.length) {
-                return _CatalogueCard(story: widget.stories[storyIndex]);
+                return _CatalogueCard(
+                  story: widget.stories[storyIndex],
+                  libraryMode: widget.libraryMode,
+                );
               }
               if (storyIndex != widget.stories.length) {
                 return const SizedBox();
@@ -841,11 +855,14 @@ class _CompactFilterChip extends StatelessWidget {
 }
 
 class _CatalogueCard extends StatelessWidget {
-  const _CatalogueCard({required this.story});
+  const _CatalogueCard({required this.story, required this.libraryMode});
   final StorySummary story;
+  final _LibraryMode libraryMode;
   @override
   Widget build(BuildContext context) => InkWell(
-    onTap: () => context.push('/story/${story.slug}'),
+    onTap: () => context.push(
+      '/story/${story.slug}?mode=${libraryMode.detailMode.queryValue}',
+    ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

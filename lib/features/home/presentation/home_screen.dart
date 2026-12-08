@@ -540,7 +540,10 @@ class _SurpriseCard extends StatelessWidget {
                   child: HeroGlow(size: 160, opacity: 0.16),
                 ),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 16,
+                  ),
                   child: Row(
                     children: [
                       Container(
@@ -671,52 +674,52 @@ class _FallbackCover extends StatelessWidget {
   );
 
   Widget _fullContent() => Padding(
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: AppTheme.primary,
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: const Text(
-              'WORLDSTORIES',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 8,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 1,
-              ),
-            ),
+    padding: const EdgeInsets.all(14),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: AppTheme.primary,
+            borderRadius: BorderRadius.circular(999),
           ),
-          const Spacer(),
-          const Icon(Icons.auto_stories, color: Colors.white54, size: 28),
-          const SizedBox(height: 10),
-          Text(
-            story.title,
-            maxLines: 4,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
+          child: const Text(
+            'WORLDSTORIES',
+            style: TextStyle(
               color: Colors.white,
-              fontSize: 16,
-              height: 1.15,
-              fontWeight: FontWeight.w700,
+              fontSize: 8,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1,
             ),
           ),
-          if (story.author case final author?) ...[
-            const SizedBox(height: 8),
-            Text(
-              author,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white70, fontSize: 11),
-            ),
-          ],
+        ),
+        const Spacer(),
+        const Icon(Icons.auto_stories, color: Colors.white54, size: 28),
+        const SizedBox(height: 10),
+        Text(
+          story.title,
+          maxLines: 4,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 16,
+            height: 1.15,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        if (story.author case final author?) ...[
+          const SizedBox(height: 8),
+          Text(
+            author,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white70, fontSize: 11),
+          ),
         ],
-      ),
-    );
+      ],
+    ),
+  );
 }
 
 class _PromoBanner extends StatelessWidget {
@@ -782,15 +785,15 @@ class _PromoBanner extends StatelessWidget {
           ],
         ),
         if (action != null && route != null) ...[
-        const SizedBox(height: 16),
-        FilledButton.tonal(
-          onPressed: () => context.push(route!),
-          style: FilledButton.styleFrom(
-            backgroundColor: Colors.white24,
-            foregroundColor: Colors.white,
+          const SizedBox(height: 16),
+          FilledButton.tonal(
+            onPressed: () => context.push(route!),
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.white24,
+              foregroundColor: Colors.white,
+            ),
+            child: Text(action!),
           ),
-          child: Text(action!),
-        ),
         ],
       ],
     ),
@@ -832,7 +835,9 @@ class _OriginalsSection extends StatelessWidget {
               borderRadius: BorderRadius.circular(999),
             ),
             child: Text(
-              title.isEmpty ? '✦  WORLDSTORIES ORIGINALS' : '✦  ${title.toUpperCase()}',
+              title.isEmpty
+                  ? '✦  WORLDSTORIES ORIGINALS'
+                  : '✦  ${title.toUpperCase()}',
               style: TextStyle(
                 color: Colors.white,
                 fontSize: 11,
@@ -846,7 +851,10 @@ class _OriginalsSection extends StatelessWidget {
             description.isEmpty
                 ? 'Exclusive stories published in-house for the WorldStories community.'
                 : description,
-            style: const TextStyle(color: AppTheme.mutedForeground, fontSize: 12),
+            style: const TextStyle(
+              color: AppTheme.mutedForeground,
+              fontSize: 12,
+            ),
           ),
           const SizedBox(height: 16),
           GridView.builder(
@@ -961,18 +969,27 @@ final class _ContinueEntry {
       // Videos are standalone now; link straight to one only when the API
       // names its id, otherwise fall back to the story page.
       final videoId = item.raw['video_id'];
-      return videoId is num ? '/watch/${videoId.toInt()}' : '/story/$slug';
+      return videoId is num
+          ? '/watch/${videoId.toInt()}'
+          : '/story/$slug?mode=watch';
     }
     final part = switch (format) {
       _ContinueFormat.reading => item.raw['chapter_slug'],
       _ContinueFormat.listening => item.raw['audio_slug'],
       _ContinueFormat.watching => null,
     };
-    if (part is! String || part.isEmpty) return '/story/$slug';
+    if (part is! String || part.isEmpty) {
+      final mode = switch (format) {
+        _ContinueFormat.reading => 'read',
+        _ContinueFormat.listening => 'listen',
+        _ContinueFormat.watching => 'watch',
+      };
+      return '/story/$slug?mode=$mode';
+    }
     return switch (format) {
       _ContinueFormat.reading => '/read/$slug/$part',
       _ContinueFormat.listening => '/listen/$slug/$part',
-      _ContinueFormat.watching => '/story/$slug',
+      _ContinueFormat.watching => '/story/$slug?mode=watch',
     };
   }
 }

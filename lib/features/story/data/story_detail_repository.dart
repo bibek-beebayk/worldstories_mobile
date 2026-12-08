@@ -26,6 +26,7 @@ final class StoryMedia {
     required this.title,
     required this.slug,
     this.readAlongAvailable = false,
+    this.durationSeconds,
     this.youtubeId,
     this.aspectRatio = 16 / 9,
   });
@@ -33,6 +34,7 @@ final class StoryMedia {
   final String title;
   final String slug;
   final bool readAlongAvailable;
+  final double? durationSeconds;
   final String? youtubeId;
   final double aspectRatio;
 
@@ -59,6 +61,7 @@ final class StoryMedia {
       title: json['title'] as String,
       slug: json['slug'] as String,
       readAlongAvailable: json['read_along_available'] as bool? ?? false,
+      durationSeconds: (json['duration_seconds'] as num?)?.toDouble(),
       youtubeId: json['youtube_id'] as String?,
       aspectRatio: aspectRatio != null && aspectRatio > 0
           ? aspectRatio
@@ -121,10 +124,13 @@ final class StoryDetail {
     required this.chapters,
     required this.audios,
     required this.videos,
+    double? audioTotalSeconds,
     required this.tags,
     required this.themes,
     required this.similarStories,
-  });
+  }) : _audioTotalSeconds = audioTotalSeconds != null && audioTotalSeconds > 0
+           ? audioTotalSeconds
+           : null;
   final String title;
   final String slug;
   final String about;
@@ -145,9 +151,29 @@ final class StoryDetail {
   final List<StoryChapter> chapters;
   final List<StoryMedia> audios;
   final List<StoryMedia> videos;
+  final double? _audioTotalSeconds;
   final List<String> tags;
   final List<String> themes;
   final List<StorySummary> similarStories;
+
+  /// Total positive duration of this story's audio tracks in seconds.
+  /// Uses the backend's `audio_total_seconds` when present, otherwise sums
+  /// positive per-track `durationSeconds` (returning `null` when none exist).
+  double? get audioTotalSeconds {
+    if (_audioTotalSeconds != null && _audioTotalSeconds > 0) {
+      return _audioTotalSeconds;
+    }
+    var sum = 0.0;
+    var hasAny = false;
+    for (final audio in audios) {
+      final seconds = audio.durationSeconds;
+      if (seconds != null && seconds > 0) {
+        sum += seconds;
+        hasAny = true;
+      }
+    }
+    return hasAny ? sum : null;
+  }
 
   factory StoryDetail.fromJson(Map<String, dynamic> json) {
     List<String> names(String key) => (json[key] as List? ?? const [])
@@ -195,6 +221,7 @@ final class StoryDetail {
                 StoryMedia.fromJson(Map<String, dynamic>.from(item as Map)),
           )
           .toList(),
+      audioTotalSeconds: (json['audio_total_seconds'] as num?)?.toDouble(),
       tags: names('tags'),
       themes: names('themes'),
       similarStories: (json['similar_stories'] as List? ?? const [])

@@ -1,18 +1,25 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/app_theme.dart';
-import '../../../core/format_icons.dart';
 import '../../../core/modal_sheet_page.dart';
 import '../../../core/providers.dart';
 import '../../../shared/widgets/cached_app_image.dart';
 import '../../../shared/widgets/hero_glow.dart';
 import '../../analytics/application/analytics_service.dart';
 import '../../analytics/data/analytics_repository.dart';
+import '../../auth/application/auth_controller.dart';
 import '../../engagement/presentation/favorite_button.dart';
 import '../../engagement/presentation/reactions_row.dart';
+import '../../player/data/audio_progress_repository.dart';
+import '../../reader/data/reading_progress_repository.dart';
+import '../../reader/presentation/chapter_reader_screen.dart';
 import '../data/story_detail_repository.dart';
+import '../domain/story_detail_mode.dart';
+import 'widgets/story_mode_panel.dart';
 import '../../../core/api_error_view.dart';
 
 final storyDetailRepositoryProvider = Provider<StoryDetailRepository>(
@@ -23,17 +30,86 @@ final storyDetailProvider = FutureProvider.family<StoryDetail, String>(
 );
 
 class StoryDetailScreen extends ConsumerStatefulWidget {
-  const StoryDetailScreen({super.key, required this.slug});
+  const StoryDetailScreen({super.key, required this.slug, this.initialMode});
   final String slug;
+  final StoryDetailMode? initialMode;
 
   @override
   ConsumerState<StoryDetailScreen> createState() => _StoryDetailScreenState();
 }
 
 class _StoryDetailScreenState extends ConsumerState<StoryDetailScreen> {
-  final _chapterTabsKey = GlobalKey<_StoryChapterTabsState>();
+  final _modePanelKey = GlobalKey();
+  StoryDetailMode? _currentMode;
+  ReadingProgress? _readingProgress;
+  AudioProgress? _audioProgress;
+  String? _progressLoadedForSlug;
 
   String get slug => widget.slug;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadProgress());
+  }
+
+  @override
+  void didUpdateWidget(covariant StoryDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.slug != widget.slug ||
+        oldWidget.initialMode != widget.initialMode) {
+      _currentMode = null;
+      if (oldWidget.slug != widget.slug) {
+        _readingProgress = null;
+        _audioProgress = null;
+        _progressLoadedForSlug = null;
+        unawaited(_loadProgress());
+      }
+    }
+  }
+
+  Future<void> _loadProgress() async {
+    if (_progressLoadedForSlug == slug) return;
+    _progressLoadedForSlug = slug;
+    final signedIn = ref.read(authControllerProvider).value != null;
+    if (!signedIn) return;
+    final targetSlug = slug;
+
+    ReadingProgress? reading;
+    AudioProgress? audio;
+    await Future.wait([
+      ref
+          .read(readingProgressRepositoryProvider)
+          .fetch(targetSlug)
+          .then((value) => reading = value)
+          .catchError((_) => null),
+      ref
+          .read(audioProgressRepositoryProvider)
+          .fetch(targetSlug)
+          .then((value) => audio = value)
+          .catchError((_) => null),
+    ]);
+    if (!mounted || slug != targetSlug) return;
+    setState(() {
+      _readingProgress = reading;
+      _audioProgress = audio;
+    });
+  }
+
+  void _switchMode(StoryDetailMode mode) {
+    setState(() => _currentMode = mode);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _modePanelKey.currentContext;
+      if (ctx != null && ctx.mounted) {
+        Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+          alignment: 0.08,
+        );
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -124,15 +200,40 @@ class _StoryDetailScreenState extends ConsumerState<StoryDetailScreen> {
                           ),
                           const SizedBox(height: 8),
                           ReactionsRow(storySlug: story.slug),
-                          _StoryOptionPills(
-                            options: _availableChapterTabs(story),
-                            onSelected: (type) {
-                              final route = _directRoute(story, type);
-                              if (route != null) {
-                                context.push(route);
-                              } else {
-                                _chapterTabsKey.currentState?.open(type);
-                              }
+                          const SizedBox(height: 20),
+                          Builder(
+                            builder: (context) {
+                              final activeMode = resolveStoryMode(
+                                story,
+                                _currentMode ?? widget.initialMode,
+                              );
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  KeyedSubtree(
+                                    key: _modePanelKey,
+                                    child: AnimatedSwitcher(
+                                      duration: const Duration(
+                                        milliseconds: 180,
+                                      ),
+                                      child: KeyedSubtree(
+                                        key: ValueKey(activeMode),
+                                        child: StoryModeSection(
+                                          story: story,
+                                          mode: activeMode,
+                                          readingProgress: _readingProgress,
+                                          audioProgress: _audioProgress,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  AlsoAvailableSection(
+                                    story: story,
+                                    currentMode: activeMode,
+                                    onSelectMode: _switchMode,
+                                  ),
+                                ],
+                              );
                             },
                           ),
                           if (story.about.isNotEmpty) ...[
@@ -150,7 +251,6 @@ class _StoryDetailScreenState extends ConsumerState<StoryDetailScreen> {
                           ],
                           if (story.authorDetails != null)
                             _AuthorSection(author: story.authorDetails!),
-                          _StoryChapterTabs(key: _chapterTabsKey, story: story),
                           if (story.tags.isNotEmpty)
                             _LabelSection(title: 'Tags', values: story.tags),
                           if (story.themes.isNotEmpty)
@@ -376,308 +476,6 @@ class _AuthorAvatar extends StatelessWidget {
       ),
     );
   }
-}
-
-class _StoryChapterTabs extends StatefulWidget {
-  const _StoryChapterTabs({super.key, required this.story});
-
-  final StoryDetail story;
-
-  @override
-  State<_StoryChapterTabs> createState() => _StoryChapterTabsState();
-}
-
-class _StoryChapterTabsState extends State<_StoryChapterTabs>
-    with SingleTickerProviderStateMixin {
-  late TabController controller;
-  late List<_ChapterTabType> availableTabs;
-  var selectedIndex = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    availableTabs = _availableChapterTabs(widget.story);
-    controller = TabController(length: availableTabs.length, vsync: this);
-  }
-
-  @override
-  void didUpdateWidget(covariant _StoryChapterTabs oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final updatedTabs = _availableChapterTabs(widget.story);
-    final tabsChanged =
-        updatedTabs.length != availableTabs.length ||
-        updatedTabs.indexed.any((entry) => entry.$2 != availableTabs[entry.$1]);
-    if (tabsChanged) {
-      controller.dispose();
-      availableTabs = updatedTabs;
-      selectedIndex = 0;
-      controller = TabController(length: availableTabs.length, vsync: this);
-    }
-  }
-
-  @override
-  void dispose() {
-    controller.dispose();
-    super.dispose();
-  }
-
-  /// Switches to [type]'s tab and scrolls the chapters section into view.
-  void open(_ChapterTabType type) {
-    final index = availableTabs.indexOf(type);
-    if (index < 0) return;
-    controller.animateTo(index);
-    setState(() => selectedIndex = index);
-    Scrollable.ensureVisible(
-      context,
-      duration: const Duration(milliseconds: 350),
-      curve: Curves.easeOutCubic,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (availableTabs.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    return Padding(
-      padding: const EdgeInsets.only(top: 28),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Chapters', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 12),
-          TabBar(
-            controller: controller,
-            isScrollable: true,
-            tabAlignment: TabAlignment.start,
-            labelPadding: const EdgeInsets.symmetric(horizontal: 10),
-            onTap: (index) => setState(() => selectedIndex = index),
-            tabs: availableTabs.map((type) => Tab(text: type.label)).toList(),
-          ),
-          const SizedBox(height: 12),
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 180),
-            child: KeyedSubtree(
-              key: ValueKey(selectedIndex),
-              child: _contentFor(availableTabs[selectedIndex], context),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _contentFor(_ChapterTabType type, BuildContext context) =>
-      _ChapterList(
-        entries: [
-          for (final entry in _chapterEntries(widget.story, type))
-            _ChapterTile(
-              icon: entry.icon,
-              title: entry.title,
-              onTap: () => context.push(entry.route),
-            ),
-        ],
-        emptyMessage: switch (type) {
-          _ChapterTabType.read => 'No reading chapters available.',
-          _ChapterTabType.audio => 'No audio chapters available.',
-          _ChapterTabType.readAlong => 'No read-along chapters available.',
-          _ChapterTabType.watch => 'No video chapters available.',
-        },
-      );
-}
-
-/// One row in a chapters tab: what it's called and where it opens.
-final class _ChapterEntry {
-  const _ChapterEntry(this.icon, this.title, this.route);
-
-  final IconData icon;
-  final String title;
-  final String route;
-}
-
-List<_ChapterEntry> _chapterEntries(StoryDetail story, _ChapterTabType type) =>
-    switch (type) {
-      _ChapterTabType.read => [
-        for (final chapter in story.chapters)
-          _ChapterEntry(
-            FormatIcons.read,
-            '${chapter.order}. ${chapter.title}',
-            '/read/${story.slug}/${chapter.slug}',
-          ),
-        if (story.summary.isNotEmpty)
-          _ChapterEntry(
-            FormatIcons.quickRead,
-            'Quick Read',
-            '/quick-read/${story.slug}',
-          ),
-        if (story.pdfFile != null)
-          _ChapterEntry(
-            Icons.picture_as_pdf,
-            'Read as PDF',
-            '/read-pdf/${story.slug}',
-          ),
-        if (story.epubFile != null)
-          _ChapterEntry(
-            Icons.menu_book_outlined,
-            'Read as EPUB',
-            '/read-epub/${story.slug}',
-          ),
-      ],
-      _ChapterTabType.audio => [
-        for (final audio in story.audios)
-          _ChapterEntry(
-            FormatIcons.listen,
-            audio.title,
-            '/listen/${story.slug}/${audio.slug}',
-          ),
-      ],
-      _ChapterTabType.readAlong => [
-        for (final audio in story.audios)
-          if (audio.readAlongAvailable)
-            _ChapterEntry(
-              FormatIcons.readAlong,
-              audio.title,
-              '/read-along/${story.slug}/${audio.slug}',
-            ),
-      ],
-      _ChapterTabType.watch => [
-        for (final video in story.videos)
-          if (video.id != null)
-            _ChapterEntry(
-              FormatIcons.watch,
-              video.title,
-              '/watch/${video.id}',
-            ),
-      ],
-    };
-
-/// Where an option pill should go straight to, skipping the chapter list,
-/// when its tab has exactly one thing to open.
-String? _directRoute(StoryDetail story, _ChapterTabType type) {
-  final entries = _chapterEntries(story, type);
-  return entries.length == 1 ? entries.single.route : null;
-}
-
-enum _ChapterTabType {
-  read('Read', 'Read', FormatIcons.read, FormatColors.read),
-  audio('Audio', 'Listen', FormatIcons.listen, FormatColors.listen),
-  readAlong(
-    'Read Along',
-    'Read Along',
-    FormatIcons.readAlong,
-    FormatColors.readAlong,
-  ),
-  watch('Watch', 'Watch', FormatIcons.watch, FormatColors.watch);
-
-  const _ChapterTabType(this.label, this.actionLabel, this.icon, this.color);
-
-  /// Tab title in the chapters section.
-  final String label;
-
-  /// Verb shown on the story option pill.
-  final String actionLabel;
-  final IconData icon;
-
-  /// Pill color; each format gets its own so they're easy to tell apart.
-  final Color color;
-}
-
-/// The formats this story offers, in chapter-tab order.
-List<_ChapterTabType> _availableChapterTabs(StoryDetail story) => [
-  if (story.chapters.isNotEmpty ||
-      story.summary.isNotEmpty ||
-      story.pdfFile != null ||
-      story.epubFile != null)
-    _ChapterTabType.read,
-  if (story.audios.isNotEmpty) _ChapterTabType.audio,
-  if (story.audios.any((audio) => audio.readAlongAvailable))
-    _ChapterTabType.readAlong,
-  if (story.videos.isNotEmpty) _ChapterTabType.watch,
-];
-
-/// One pill per available format; tapping one opens its chapters tab.
-class _StoryOptionPills extends StatelessWidget {
-  const _StoryOptionPills({required this.options, required this.onSelected});
-
-  final List<_ChapterTabType> options;
-  final ValueChanged<_ChapterTabType> onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    if (options.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(top: 20),
-      child: Wrap(
-        spacing: 10,
-        runSpacing: 10,
-        children: [
-          for (final option in options)
-            ActionChip(
-              avatar: Icon(option.icon, size: 20, color: Colors.white),
-              label: Text(option.actionLabel),
-              labelStyle: const TextStyle(
-                color: Colors.white,
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-              ),
-              backgroundColor: option.color,
-              elevation: 3,
-              pressElevation: 1,
-              shadowColor: option.color.withValues(alpha: 0.45),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              onPressed: () => onSelected(option),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ChapterList extends StatelessWidget {
-  const _ChapterList({required this.entries, required this.emptyMessage});
-
-  final List<Widget> entries;
-  final String emptyMessage;
-
-  @override
-  Widget build(BuildContext context) {
-    if (entries.isNotEmpty) {
-      return Column(children: entries);
-    }
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      color: AppTheme.muted,
-      child: Text(
-        emptyMessage,
-        textAlign: TextAlign.center,
-        style: Theme.of(context).textTheme.bodySmall,
-      ),
-    );
-  }
-}
-
-class _ChapterTile extends StatelessWidget {
-  const _ChapterTile({
-    required this.icon,
-    required this.title,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String title;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Card(
-    child: ListTile(
-      onTap: onTap,
-      leading: Icon(icon, color: AppTheme.primary),
-      title: Text(title),
-      trailing: const Icon(Icons.chevron_right),
-    ),
-  );
 }
 
 class _Cover extends StatelessWidget {

@@ -13,6 +13,7 @@ import '../features/auth/presentation/sign_in_screen.dart';
 import '../features/catalogue/presentation/catalogue_screen.dart';
 import '../features/discovery/presentation/discovery_screens.dart';
 import '../features/home/presentation/home_screen.dart';
+import '../features/story/domain/story_detail_mode.dart';
 import '../features/story/presentation/story_detail_screen.dart';
 import '../features/search/presentation/search_screen.dart';
 import '../features/reader/presentation/chapter_reader_screen.dart';
@@ -163,7 +164,12 @@ final routerProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) => ModalSheetPage(
           key: state.pageKey,
           showDragHandle: false,
-          child: StoryDetailScreen(slug: state.pathParameters['slug']!),
+          child: StoryDetailScreen(
+            slug: state.pathParameters['slug']!,
+            initialMode: StoryDetailMode.parse(
+              state.uri.queryParameters['mode'],
+            ),
+          ),
         ),
       ),
       GoRoute(

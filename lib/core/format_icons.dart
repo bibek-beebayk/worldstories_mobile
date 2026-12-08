@@ -18,5 +18,6 @@ abstract final class FormatColors {
   static const read = Color(0xFFED405A);
   static const listen = Color(0xFF7C3AED);
   static const readAlong = Color(0xFF0D9488);
+  static const quickRead = Color(0xFFB45309);
   static const watch = Color(0xFFEA580C);
 }
