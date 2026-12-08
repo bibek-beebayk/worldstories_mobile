@@ -1063,6 +1063,7 @@ class TrendingScreen extends ConsumerWidget {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.all(16),
               children: [
+                _StoryList(title: 'Trending this week', stories: data.trendingNow),
                 _StoryList(
                   title: 'Most viewed',
                   stories: data.mostViewed,
@@ -1072,14 +1073,6 @@ class TrendingScreen extends ConsumerWidget {
                   title: 'Highest rated',
                   stories: data.highestRated,
                   metric: _StoryListMetric.rating,
-                ),
-                _StoryList(
-                  title: 'Most favorited',
-                  stories: data.mostFavorited,
-                ),
-                _StoryList(
-                  title: 'Most discussed',
-                  stories: data.mostDiscussed,
                 ),
               ],
             ),

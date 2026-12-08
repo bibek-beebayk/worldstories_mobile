@@ -4,6 +4,19 @@ import '../../../core/api_client.dart';
 import '../../../core/api_exception.dart';
 import '../../home/data/home_repository.dart';
 
+List<StorySummary> _storyRows(Object? raw) => (raw as List? ?? const [])
+    .map(
+      (item) => StorySummary.fromJson(Map<String, dynamic>.from(item as Map)),
+    )
+    .toList();
+
+/// Rows shaped `{"story": {...}, ...}` (trending, hidden gems, just added).
+List<StorySummary> _nestedStories(Object? raw) => [
+  for (final item in raw as List? ?? const [])
+    if (item is Map && item['story'] is Map)
+      StorySummary.fromJson(Map<String, dynamic>.from(item['story'] as Map)),
+];
+
 final class NamedFacet {
   const NamedFacet({
     required this.id,
@@ -19,9 +32,13 @@ final class NamedFacet {
     id: json['id'] as int? ?? 0,
     name: json['name'] as String,
     slug: json['slug'] as String? ?? '',
-    count: json['stories_count'] as int? ?? 0,
+    count: json['count'] as int? ?? json['stories_count'] as int? ?? 0,
   );
 }
+
+List<NamedFacet> _facets(Object? raw) => (raw as List? ?? const [])
+    .map((item) => NamedFacet.fromJson(Map<String, dynamic>.from(item as Map)))
+    .toList();
 
 final class DiscoverData {
   const DiscoverData({
@@ -40,55 +57,47 @@ final class DiscoverData {
   final List<StorySummary> highestRated;
   final List<StorySummary> newReleases;
   final List<StorySummary> hiddenGems;
-  factory DiscoverData.fromJson(Map<String, dynamic> json) {
-    List<NamedFacet> facets(String key) => (json[key] as List)
-        .map(
-          (item) => NamedFacet.fromJson(Map<String, dynamic>.from(item as Map)),
-        )
-        .toList();
-    List<StorySummary> stories(String key) => (json[key] as List)
-        .map(
-          (item) =>
-              StorySummary.fromJson(Map<String, dynamic>.from(item as Map)),
-        )
-        .toList();
-    return DiscoverData(
-      genres: facets('genres'),
-      categories: facets('categories'),
-      storyTypes: facets('story_types'),
-      mostViewed: stories('most_viewed'),
-      highestRated: stories('highest_rated'),
-      newReleases: stories('new_releases'),
-      hiddenGems: stories('hidden_gems'),
-    );
-  }
+
+  /// Builds the Discover screen from the current backend responses:
+  /// `GET discover/` (just_added, hidden_gems), `GET stories/facets/`
+  /// (genres, categories, types with counts) and two `stories/` lists sorted
+  /// by views and rating. Every list is optional, so a missing key gives an
+  /// empty section instead of an error.
+  factory DiscoverData.fromResponses({
+    required Map<String, dynamic> discover,
+    required Map<String, dynamic> facets,
+    required List<StorySummary> mostViewed,
+    required List<StorySummary> highestRated,
+  }) => DiscoverData(
+    genres: _facets(facets['genres']),
+    categories: _facets(facets['categories']),
+    storyTypes: _facets(facets['types']),
+    mostViewed: mostViewed,
+    highestRated: highestRated,
+    newReleases: _nestedStories(discover['just_added']),
+    hiddenGems: _nestedStories(discover['hidden_gems']),
+  );
 }
 
 final class TrendingData {
   const TrendingData({
+    required this.trendingNow,
     required this.mostViewed,
     required this.highestRated,
-    required this.mostFavorited,
-    required this.mostDiscussed,
   });
+  final List<StorySummary> trendingNow;
   final List<StorySummary> mostViewed;
   final List<StorySummary> highestRated;
-  final List<StorySummary> mostFavorited;
-  final List<StorySummary> mostDiscussed;
-  factory TrendingData.fromJson(Map<String, dynamic> json) {
-    List<StorySummary> stories(String key) => (json[key] as List)
-        .map(
-          (item) =>
-              StorySummary.fromJson(Map<String, dynamic>.from(item as Map)),
-        )
-        .toList();
-    return TrendingData(
-      mostViewed: stories('most_viewed'),
-      highestRated: stories('highest_rated'),
-      mostFavorited: stories('most_favorited'),
-      mostDiscussed: stories('most_discussed'),
-    );
-  }
+
+  factory TrendingData.fromResponses({
+    required Map<String, dynamic> discover,
+    required List<StorySummary> mostViewed,
+    required List<StorySummary> highestRated,
+  }) => TrendingData(
+    trendingNow: _nestedStories(discover['trending']),
+    mostViewed: mostViewed,
+    highestRated: highestRated,
+  );
 }
 
 final class CountrySummary {
@@ -125,16 +134,54 @@ final class StoryMapData {
 final class DiscoveryRepository {
   const DiscoveryRepository(this._client);
   final ApiClient _client;
-  Future<T> _get<T>(String path, T Function(Map<String, dynamic>) parse) async {
+
+  Future<Map<String, dynamic>> _json(
+    String path, {
+    Map<String, dynamic>? query,
+  }) async {
     try {
-      final response = await _client.dio.get<Map<String, dynamic>>(path);
-      return parse(response.data!);
+      final response = await _client.dio.get<Map<String, dynamic>>(
+        path,
+        queryParameters: query,
+      );
+      return response.data!;
     } on DioException catch (error) {
       throw ApiException.fromDio(error);
     }
   }
 
-  Future<DiscoverData> discover() => _get('discover/', DiscoverData.fromJson);
-  Future<TrendingData> trending() => _get('trending/', TrendingData.fromJson);
-  Future<StoryMapData> storyMap() => _get('story-map/', StoryMapData.fromJson);
+  Future<List<StorySummary>> _top(String sort) async => _storyRows(
+    (await _json('stories/', query: {'sort': sort, 'page_size': 12}))['results'],
+  );
+
+  Future<DiscoverData> discover() async {
+    final (discover, facets, mostViewed, highestRated) = await (
+      _json('discover/'),
+      _json('stories/facets/'),
+      _top('views'),
+      _top('rating'),
+    ).wait;
+    return DiscoverData.fromResponses(
+      discover: discover,
+      facets: facets,
+      mostViewed: mostViewed,
+      highestRated: highestRated,
+    );
+  }
+
+  Future<TrendingData> trending() async {
+    final (discover, mostViewed, highestRated) = await (
+      _json('discover/'),
+      _top('views'),
+      _top('rating'),
+    ).wait;
+    return TrendingData.fromResponses(
+      discover: discover,
+      mostViewed: mostViewed,
+      highestRated: highestRated,
+    );
+  }
+
+  Future<StoryMapData> storyMap() async =>
+      StoryMapData.fromJson(await _json('story-map/'));
 }
