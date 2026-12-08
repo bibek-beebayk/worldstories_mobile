@@ -44,4 +44,41 @@ void main() {
       anyOf('cozy,hopeful', 'hopeful,cozy'),
     );
   });
+
+  test('builds filter options from the facets payload', () {
+    final filters = CatalogueFilters.fromFacets({
+      'genres': [
+        {'id': 3, 'slug': 'gothic', 'name': 'Gothic', 'count': 4},
+      ],
+      'categories': [
+        {'id': 7, 'slug': 'novel', 'name': 'Novel', 'count': 9},
+      ],
+      'languages': [
+        {'value': 'en', 'count': 40},
+        {'value': 'xx', 'count': 1},
+      ],
+      'countries': [
+        {'value': 'GB', 'label': 'United Kingdom', 'count': 12},
+      ],
+      'types': [
+        {'id': 2, 'name': 'Short story', 'count': 20},
+      ],
+    });
+    expect(filters.genres.single.value, '3');
+    expect(filters.genres.single.label, 'Gothic');
+    expect(filters.categories.single.value, '7');
+    expect(filters.languages.first.label, 'English');
+    expect(filters.languages.last.label, 'XX');
+    expect(filters.countries.single.value, 'GB');
+    expect(filters.countries.single.label, 'United Kingdom');
+    expect(filters.storyTypes.single.value, '2');
+  });
+
+  test('missing facet lists give empty options instead of throwing', () {
+    final filters = CatalogueFilters.fromFacets({});
+    expect(filters.genres, isEmpty);
+    expect(filters.languages, isEmpty);
+    expect(filters.countries, isEmpty);
+    expect(filters.storyTypes, isEmpty);
+  });
 }

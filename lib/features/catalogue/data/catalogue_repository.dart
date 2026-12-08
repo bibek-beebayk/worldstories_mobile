@@ -98,6 +98,54 @@ final class CatalogueFilters {
   final List<FilterOption> languages;
   final List<FilterOption> countries;
   final List<FilterOption> storyTypes;
+
+  /// Builds the filter options from `GET /stories/facets/`. Every list is
+  /// optional so a missing key yields an empty option list, never a crash.
+  factory CatalogueFilters.fromFacets(Map<String, dynamic> json) {
+    List<Map<String, dynamic>> rows(String key) =>
+        (json[key] as List? ?? const [])
+            .map((item) => Map<String, dynamic>.from(item as Map))
+            .toList();
+    List<FilterOption> idOptions(String key) => [
+      for (final row in rows(key))
+        FilterOption(value: '${row['id']}', label: row['name'] as String),
+    ];
+    return CatalogueFilters(
+      genres: idOptions('genres'),
+      categories: idOptions('categories'),
+      storyTypes: idOptions('types'),
+      languages: [
+        for (final row in rows('languages'))
+          FilterOption(
+            value: row['value'] as String,
+            label: _languageNames[row['value']] ?? (row['value'] as String).toUpperCase(),
+          ),
+      ],
+      countries: [
+        for (final row in rows('countries'))
+          FilterOption(
+            value: row['value'] as String,
+            label: row['label'] as String? ?? row['value'] as String,
+          ),
+      ],
+    );
+  }
+
+  static const _languageNames = {
+    'en': 'English',
+    'es': 'Spanish',
+    'fr': 'French',
+    'de': 'German',
+    'pt': 'Portuguese',
+    'it': 'Italian',
+    'hi': 'Hindi',
+    'ne': 'Nepali',
+    'ja': 'Japanese',
+    'ko': 'Korean',
+    'zh': 'Chinese',
+    'ar': 'Arabic',
+    'ru': 'Russian',
+  };
 }
 
 final class CatalogueRepository {
@@ -118,42 +166,10 @@ final class CatalogueRepository {
 
   Future<CatalogueFilters> fetchFilters() async {
     try {
-      final responses = await Future.wait([
-        _client.dio.get<Map<String, dynamic>>('discover/'),
-        _client.dio.get<Map<String, dynamic>>('story-map/'),
-      ]);
-      final discover = responses[0].data!;
-      final map = responses[1].data!;
-      List<FilterOption> objectOptions(String key, String valueKey) =>
-          (discover[key] as List)
-              .map(
-                (item) => FilterOption(
-                  value: (item as Map)[valueKey].toString(),
-                  label: item['name'] as String,
-                ),
-              )
-              .toList();
-      return CatalogueFilters(
-        genres: objectOptions('genres', 'id'),
-        categories: objectOptions('categories', 'id'),
-        storyTypes: objectOptions('story_types', 'id'),
-        languages: (discover['languages'] as List)
-            .map(
-              (item) => FilterOption(
-                value: (item as Map)['value'] as String,
-                label: item['label'] as String,
-              ),
-            )
-            .toList(),
-        countries: (map['countries'] as List)
-            .map(
-              (item) => FilterOption(
-                value: (item as Map)['code'] as String,
-                label: item['name'] as String,
-              ),
-            )
-            .toList(),
+      final response = await _client.dio.get<Map<String, dynamic>>(
+        'stories/facets/',
       );
+      return CatalogueFilters.fromFacets(response.data!);
     } on DioException catch (error) {
       throw ApiException.fromDio(error);
     }
