@@ -121,11 +121,13 @@ class AuthorResultTile extends StatelessWidget {
   const AuthorResultTile({
     required this.author,
     required this.query,
+    this.onTap,
     super.key,
   });
 
   final AuthorResult author;
   final String query;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -139,73 +141,80 @@ class AuthorResultTile extends StatelessWidget {
         ? '1 story'
         : '${author.count} stories';
 
-    return Container(
-      constraints: const BoxConstraints(minHeight: 72),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppTheme.border),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 52,
-            height: 52,
-            decoration: const BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: SearchPalette.avatarGradient,
-              ),
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              authorInitials(author.name),
-              style: const TextStyle(
-                fontFamily: AppTheme.displayFont,
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
-              ),
-            ),
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 72),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppTheme.border),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text.rich(
-                  TextSpan(
-                    children: buildHighlightedText(
-                      author.name,
-                      query,
-                      baseStyle: nameStyle,
-                    ),
+          child: Row(
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: SearchPalette.avatarGradient,
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  storyLabel,
+                alignment: Alignment.center,
+                child: Text(
+                  authorInitials(author.name),
                   style: const TextStyle(
-                    fontSize: 13,
-                    color: SearchPalette.muted,
+                    fontFamily: AppTheme.displayFont,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
                   ),
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text.rich(
+                      TextSpan(
+                        children: buildHighlightedText(
+                          author.name,
+                          query,
+                          baseStyle: nameStyle,
+                        ),
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      storyLabel,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: SearchPalette.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: SearchPalette.muted,
+                size: 20,
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          const Icon(
-            Icons.chevron_right_rounded,
-            color: SearchPalette.muted,
-            size: 20,
-          ),
-        ],
+        ),
       ),
     );
   }

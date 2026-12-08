@@ -418,11 +418,62 @@ class _SearchScreenState extends ConsumerState<SearchScreen>
       pages: authorsPage.pages,
       onPrevious: () => _changePage(authorPage: _authorPage - 1),
       onNext: () => _changePage(authorPage: _authorPage + 1),
-      itemCount: authorsPage.results.length,
-      itemBuilder: (context, index) => AuthorResultTile(
-        author: authorsPage.results[index],
-        query: _activeQuery,
-      ),
+      itemCount: authorsPage.results.length + 1,
+      itemBuilder: (context, index) {
+        if (index == authorsPage.results.length) {
+          return Material(
+            color: SearchPalette.headerBg,
+            borderRadius: BorderRadius.circular(14),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => context.push('/authors'),
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 52),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: SearchPalette.headerBorder),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(
+                      Icons.people_outline_rounded,
+                      size: 20,
+                      color: SearchPalette.buttonFill,
+                    ),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'See all authors',
+                        style: TextStyle(
+                          fontFamily: AppTheme.displayFont,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: SearchPalette.buttonFill,
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 20,
+                      color: SearchPalette.buttonFill,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
+        final author = authorsPage.results[index];
+        return AuthorResultTile(
+          author: author,
+          query: _activeQuery,
+          onTap: () => context.push('/authors/${author.id}'),
+        );
+      },
     );
   }
 

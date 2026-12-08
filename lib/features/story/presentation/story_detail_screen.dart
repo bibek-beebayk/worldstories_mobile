@@ -165,10 +165,35 @@ class _StoryDetailScreenState extends ConsumerState<StoryDetailScreen> {
                           if (story.author != null)
                             Padding(
                               padding: const EdgeInsets.only(top: 6),
-                              child: Text(
-                                'by ${story.author}',
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
+                              child: story.authorDetails?.routeKey != null
+                                  ? InkWell(
+                                      borderRadius: BorderRadius.circular(6),
+                                      onTap: () => context.push(
+                                        '/authors/${story.authorDetails!.routeKey}',
+                                      ),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 2,
+                                        ),
+                                        child: Text(
+                                          'by ${story.author}',
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .titleMedium
+                                              ?.copyWith(
+                                                color: AppTheme.primary,
+                                                decoration:
+                                                    TextDecoration.underline,
+                                              ),
+                                        ),
+                                      ),
+                                    )
+                                  : Text(
+                                      'by ${story.author}',
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.titleMedium,
+                                    ),
                             ),
                           const SizedBox(height: 12),
                           Wrap(
@@ -405,26 +430,37 @@ class _AuthorSection extends StatelessWidget {
         const SizedBox(height: 16),
         Text('About the Author', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 12),
-        Row(
-          children: [
-            _AuthorAvatar(author: author),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    author.name,
-                    style: Theme.of(context).textTheme.titleMedium,
+        InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: author.routeKey == null
+              ? null
+              : () => context.push('/authors/${author.routeKey}'),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                _AuthorAvatar(author: author),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        author.name,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      Text(
+                        '${author.storiesCount} ${author.storiesCount == 1 ? 'story' : 'stories'}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
                   ),
-                  Text(
-                    '${author.storiesCount} ${author.storiesCount == 1 ? 'story' : 'stories'}',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-              ),
+                ),
+                if (author.routeKey != null)
+                  const Icon(Icons.chevron_right_rounded),
+              ],
             ),
-          ],
+          ),
         ),
         const SizedBox(height: 12),
         Text(

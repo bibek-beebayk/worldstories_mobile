@@ -83,18 +83,31 @@ final class StoryMedia {
 
 final class StoryAuthor {
   const StoryAuthor({
+    this.id,
+    this.slug,
     required this.name,
     required this.bio,
     required this.image,
     required this.storiesCount,
   });
 
+  final int? id;
+  final String? slug;
   final String name;
   final String bio;
   final String? image;
   final int storiesCount;
 
+  String? get routeKey {
+    final s = slug?.trim();
+    if (s != null && s.isNotEmpty) return s;
+    if (id != null && id! > 0) return '$id';
+    return null;
+  }
+
   factory StoryAuthor.fromJson(Map<String, dynamic> json) => StoryAuthor(
+    id: (json['id'] as num?)?.toInt(),
+    slug: json['slug'] as String?,
     name: json['name'] as String? ?? 'Unknown author',
     bio: json['bio'] as String? ?? '',
     image: json['image'] as String?,

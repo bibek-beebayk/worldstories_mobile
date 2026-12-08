@@ -33,6 +33,9 @@ import '../features/library/presentation/stats_screen.dart';
 import '../features/library/presentation/passport_screen.dart';
 import '../features/library/presentation/journeys_screen.dart';
 import '../features/library/presentation/moods_screen.dart';
+import '../features/authors/presentation/authors_screen.dart';
+import '../features/authors/presentation/author_profile_screen.dart';
+import '../features/authors/presentation/traditional_tales_screen.dart';
 
 final _routerRefreshProvider = Provider<_RouterRefresh>((ref) {
   final refresh = _RouterRefresh();
@@ -187,6 +190,19 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/search',
         builder: (context, state) => const SearchScreen(),
+      ),
+      GoRoute(
+        path: '/authors',
+        builder: (context, state) => const AuthorsScreen(),
+      ),
+      GoRoute(
+        path: '/authors/:slug',
+        builder: (context, state) =>
+            AuthorProfileScreen(slugOrId: state.pathParameters['slug']!),
+      ),
+      GoRoute(
+        path: '/traditional-tales',
+        builder: (context, state) => const TraditionalTalesScreen(),
       ),
       GoRoute(
         path: '/read/:storySlug/:chapterSlug',
