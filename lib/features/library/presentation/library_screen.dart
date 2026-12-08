@@ -1,176 +1,175 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
-import '../../home/data/home_repository.dart';
-import '../data/library_repository.dart';
-import '../../../core/api_error_view.dart';
+import '../../../core/app_theme.dart';
+import 'library_providers.dart';
+import 'widgets/library_favorites.dart';
+import 'widgets/library_finished.dart';
+import 'widgets/library_for_you.dart';
+import 'widgets/library_header.dart';
+import 'widgets/library_in_progress.dart';
+import 'widgets/library_models.dart';
 
-const _tabs = <(String label, String endpoint)>[
-  ('Reading', 'continue-reading'),
-  ('Listening', 'continue-listening'),
-  ('Watching', 'continue-watching'),
-  ('Completed', 'completed-reading'),
-  ('History', 'reading-history'),
-  ('Favorites', 'favorites'),
-  ('Reviews', 'reviews'),
-];
+export 'library_providers.dart';
 
-final libraryPageProvider = FutureProvider.family<LibraryPage, String>(
-  (ref, endpoint) => ref.read(libraryRepositoryProvider).fetch(endpoint),
-);
-final recommendationsProvider = FutureProvider<List<StorySummary>>(
-  (ref) => ref.read(libraryRepositoryProvider).fetchRecommendations(),
-);
-
-class LibraryScreen extends StatelessWidget {
+class LibraryScreen extends ConsumerStatefulWidget {
   const LibraryScreen({super.key});
+
   @override
-  Widget build(BuildContext context) => DefaultTabController(
-    length: _tabs.length + 1,
-    child: Scaffold(
-      appBar: AppBar(
-        title: const Text('My Library'),
-        bottom: TabBar(
-          isScrollable: true,
-          tabs: [
-            for (final tab in _tabs) Tab(text: tab.$1),
-            const Tab(text: 'For You'),
-          ],
-        ),
-      ),
-      body: TabBarView(
+  ConsumerState<LibraryScreen> createState() => _LibraryScreenState();
+}
+
+class _LibraryScreenState extends ConsumerState<LibraryScreen> {
+  final _searchController = TextEditingController();
+  bool _searchOpen = false;
+  String _searchQuery = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _toggleSearch() {
+    setState(() {
+      _searchOpen = !_searchOpen;
+      if (!_searchOpen) {
+        _searchController.clear();
+        _searchQuery = '';
+      }
+    });
+  }
+
+  void _clearSearch() {
+    setState(() {
+      _searchController.clear();
+      _searchQuery = '';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final section = ref.watch(librarySectionProvider);
+
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: Column(
         children: [
-          for (final tab in _tabs) _LibraryTab(endpoint: tab.$2),
-          const _RecommendationsTab(),
+          LibraryHeader(
+            searchOpen: _searchOpen,
+            searchController: _searchController,
+            onToggleSearch: _toggleSearch,
+            onSearchChanged: (value) => setState(() => _searchQuery = value),
+            onClearSearch: _clearSearch,
+          ),
+          _SectionPillBar(
+            selected: section,
+            onSelected: (next) =>
+                ref.read(librarySectionProvider.notifier).select(next),
+          ),
+          Expanded(
+            child: switch (section) {
+              LibrarySection.inProgress => LibraryInProgressSection(
+                searchQuery: _searchQuery,
+                onClearSearch: _clearSearch,
+              ),
+              LibrarySection.finished => LibraryFinishedSection(
+                searchQuery: _searchQuery,
+                onClearSearch: _clearSearch,
+              ),
+              LibrarySection.favorites => LibraryFavoritesSection(
+                searchQuery: _searchQuery,
+                onClearSearch: _clearSearch,
+              ),
+              LibrarySection.forYou => LibraryForYouSection(
+                searchQuery: _searchQuery,
+                onClearSearch: _clearSearch,
+              ),
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionPillBar extends StatelessWidget {
+  const _SectionPillBar({required this.selected, required this.onSelected});
+
+  final LibrarySection selected;
+  final ValueChanged<LibrarySection> onSelected;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    decoration: const BoxDecoration(
+      color: Colors.white,
+      border: Border(bottom: BorderSide(color: AppTheme.border)),
+    ),
+    padding: const EdgeInsets.symmetric(vertical: 8),
+    child: SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        children: [
+          for (var i = 0; i < LibrarySection.values.length; i++) ...[
+            if (i > 0) const SizedBox(width: 8),
+            _SectionPill(
+              label: LibrarySection.values[i].label,
+              selected: LibrarySection.values[i] == selected,
+              onTap: () => onSelected(LibrarySection.values[i]),
+            ),
+          ],
         ],
       ),
     ),
   );
 }
 
-class _LibraryTab extends ConsumerWidget {
-  const _LibraryTab({required this.endpoint});
-  final String endpoint;
+class _SectionPill extends StatelessWidget {
+  const _SectionPill({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
 
-  String? _subtitle(LibraryItem item) {
-    switch (endpoint) {
-      case 'continue-reading':
-      case 'completed-reading':
-        final parts = <String>[
-          if (item.chapterTitle != null) item.chapterTitle!,
-          if (item.overallProgress != null)
-            '${(item.overallProgress! * 100).round()}% read',
-          if (item.remainingMinutes != null) '${item.remainingMinutes} min left',
-        ];
-        return parts.isEmpty ? null : parts.join(' • ');
-      case 'continue-listening':
-        final parts = <String>[
-          if (item.audioTitle != null) item.audioTitle!,
-          if (item.overallProgress != null)
-            '${(item.overallProgress! * 100).round()}% listened',
-        ];
-        return parts.isEmpty ? null : parts.join(' • ');
-      case 'continue-watching':
-        final parts = <String>[
-          if (item.videoTitle != null) item.videoTitle!,
-          if (item.overallProgress != null)
-            '${(item.overallProgress! * 100).round()}% watched',
-        ];
-        return parts.isEmpty ? null : parts.join(' • ');
-      case 'reading-history':
-        if (item.completed == true) return 'Completed';
-        if (item.historyProgress != null) {
-          return '${(item.historyProgress! * 100).round()}% read';
-        }
-        return null;
-      case 'reviews':
-        final stars = item.rating == null ? '' : '★' * item.rating!;
-        return [
-          stars,
-          if (item.comment != null && item.comment!.isNotEmpty) item.comment,
-        ].where((s) => s != null && s.isNotEmpty).join(' — ');
-      default:
-        return item.story.storyType;
-    }
-  }
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => ref
-      .watch(libraryPageProvider(endpoint))
-      .when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => ApiErrorView(error: error),
-        data: (page) => RefreshIndicator(
-          onRefresh: () => ref.refresh(libraryPageProvider(endpoint).future),
-          child: page.items.isEmpty
-              ? ListView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  children: const [
-                    Padding(
-                      padding: EdgeInsets.only(top: 120),
-                      child: Center(child: Text('Nothing here yet.')),
-                    ),
-                  ],
-                )
-              : ListView.builder(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.all(12),
-                  itemCount: page.items.length,
-                  itemBuilder: (context, index) {
-                    final item = page.items[index];
-                    final subtitle = _subtitle(item);
-                    return ListTile(
-                      leading: const Icon(Icons.auto_stories),
-                      title: Text(item.story.title),
-                      subtitle: subtitle == null ? null : Text(subtitle),
-                      onTap: item.story.slug.isEmpty
-                          ? null
-                          : () => context.push('/story/${item.story.slug}'),
-                    );
-                  },
-                ),
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: selected,
+    label: label,
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(999),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
+        child: Center(
+          child: Container(
+            height: 40,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: selected ? LibraryPalette.buttonFill : Colors.white,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: selected ? LibraryPalette.buttonFill : AppTheme.border,
+              ),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: selected ? Colors.white : AppTheme.foreground,
+              ),
+            ),
+          ),
         ),
-      );
-}
-
-class _RecommendationsTab extends ConsumerWidget {
-  const _RecommendationsTab();
-  @override
-  Widget build(BuildContext context, WidgetRef ref) => ref
-      .watch(recommendationsProvider)
-      .when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => ApiErrorView(error: error),
-        data: (stories) => RefreshIndicator(
-          onRefresh: () => ref.refresh(recommendationsProvider.future),
-          child: stories.isEmpty
-              ? ListView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  children: const [
-                    Padding(
-                      padding: EdgeInsets.only(top: 120),
-                      child: Center(child: Text('No recommendations yet.')),
-                    ),
-                  ],
-                )
-              : ListView.builder(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.all(12),
-                  itemCount: stories.length,
-                  itemBuilder: (context, index) {
-                    final story = stories[index];
-                    return ListTile(
-                      leading: const Icon(Icons.auto_stories),
-                      title: Text(story.title),
-                      subtitle:
-                          story.author == null ? null : Text(story.author!),
-                      onTap: story.slug.isEmpty
-                          ? null
-                          : () => context.push('/story/${story.slug}'),
-                    );
-                  },
-                ),
-        ),
-      );
+      ),
+    ),
+  );
 }
